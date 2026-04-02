@@ -32,22 +32,30 @@ if ($brand === null) {
     ]);
 }
 
-$check = db()->prepare(
-    'SELECT id, joined_at
-     FROM member_gym_joins
-     WHERE user_id = :user_id AND gym_brand_id = :gym_brand_id
-     LIMIT 1'
-);
-$check->execute([
-    'user_id' => (int) $user['id'],
-    'gym_brand_id' => (int) $brand['id'],
-]);
-$existingJoin = $check->fetch();
+$existingJoin = find_member_gym_join((int) $user['id'], (int) $brand['id']);
 
-if ($existingJoin) {
+if ($existingJoin !== null) {
+    $gym = gym_brand_payload($brand, $existingJoin);
+
+    if ($gym['status'] === 'joined') {
+        json_response(200, [
+            'success' => true,
+            'message' => 'Member sudah join ke brand gym ini.',
+            'data' => [
+                'member' => [
+                    'id' => (int) $user['id'],
+                    'member_code' => $user['member_code'],
+                    'name' => $user['name'],
+                    'email' => $user['email'],
+                ],
+                'gym' => $gym,
+            ],
+        ]);
+    }
+
     json_response(200, [
         'success' => true,
-        'message' => 'Member sudah join ke brand gym ini.',
+        'message' => 'Request join brand gym sedang menunggu persetujuan.',
         'data' => [
             'member' => [
                 'id' => (int) $user['id'],
@@ -55,35 +63,26 @@ if ($existingJoin) {
                 'name' => $user['name'],
                 'email' => $user['email'],
             ],
-            'gym' => [
-                'id' => (int) $brand['id'],
-                'gym_code' => $brand['gym_code'],
-                'name' => $brand['name'],
-                'city' => $brand['city'],
-                'address' => $brand['address'],
-                'description' => $brand['description'],
-                'is_joined' => true,
-                'status' => 'joined',
-                'joined_at' => $existingJoin['joined_at'],
-            ],
+            'gym' => $gym,
         ],
     ]);
 }
 
 $insert = db()->prepare(
-    'INSERT INTO member_gym_joins (user_id, gym_brand_id, joined_at, created_at)
-     VALUES (:user_id, :gym_brand_id, NOW(), NOW())'
+    'INSERT INTO member_gym_joins (user_id, gym_brand_id, status, requested_at, created_at, updated_at)
+     VALUES (:user_id, :gym_brand_id, :status, NOW(), NOW(), NOW())'
 );
 $insert->execute([
     'user_id' => (int) $user['id'],
     'gym_brand_id' => (int) $brand['id'],
+    'status' => 'pending',
 ]);
 
-$joinedAt = db()->query('SELECT NOW() AS joined_at')->fetch()['joined_at'] ?? null;
+$membership = find_member_gym_join((int) $user['id'], (int) $brand['id']);
 
 json_response(201, [
     'success' => true,
-    'message' => 'Request join brand gym berhasil.',
+    'message' => 'Request join brand gym berhasil dikirim.',
     'data' => [
         'member' => [
             'id' => (int) $user['id'],
@@ -91,16 +90,6 @@ json_response(201, [
             'name' => $user['name'],
             'email' => $user['email'],
         ],
-        'gym' => [
-            'id' => (int) $brand['id'],
-            'gym_code' => $brand['gym_code'],
-            'name' => $brand['name'],
-            'city' => $brand['city'],
-            'address' => $brand['address'],
-            'description' => $brand['description'],
-            'is_joined' => true,
-            'status' => 'joined',
-            'joined_at' => $joinedAt,
-        ],
+        'gym' => gym_brand_payload($brand, $membership),
     ],
 ]);

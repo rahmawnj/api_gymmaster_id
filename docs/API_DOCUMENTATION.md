@@ -1,6 +1,6 @@
 # Dokumentasi API Lengkap
 
-Dokumen ini menjelaskan semua route API yang aktif di project `api_gymmaster_id`, terutama endpoint gym member join/list.
+Dokumen ini menjelaskan semua route API yang aktif di project `api_gymmaster_id`, terutama endpoint gym brand detail dan workflow request join member.
 
 ## Base URL
 
@@ -94,10 +94,14 @@ Terjadi saat method request tidak sesuai.
 - `POST /api/auth/login`
 - `POST /api/auth/register`
 - `POST /api/auth/profile/member/update/{member_code}`
+- `GET /api/gym/brand/detail/{gym_code}`
 - `POST /api/gym/member/join/{member_code}/{gym_code}`
+- `POST /api/gym/member/approve/{member_code}/{gym_code}`
+- `GET /api/gym/member/access/{member_code}/{gym_code}`
+- `GET /api/gym/member/history/{member_code}/{gym_code}`
 - `GET /api/gym/member/list/joined/{member_code}`
 - `GET /api/gym/member/list/not-joined/{member_code}`
-- `GET /api/gym/member/list/all/{member_code}`
+- `GET /api/gym/member/list/all`
 
 ---
 
@@ -340,7 +344,60 @@ curl --location 'http://api_gymmaster_id.test/api/auth/profile/member/update/ED2
 
 ---
 
-## 4. Join Brand Gym
+## 4. Detail Brand Gym
+
+Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/brand/detail.php`.
+
+- Method: `GET`
+- URL: `/api/gym/brand/detail/{gym_code}`
+- Contoh `gym_code`: `GM-SBY-01`
+
+### Success Response `200`
+
+```json
+{
+  "success": true,
+  "message": "Detail brand gym berhasil diambil.",
+  "data": {
+    "gym": {
+      "id": 3,
+      "gym_code": "GM-SBY-01",
+      "name": "GymMaster Tunjungan",
+      "city": "Surabaya",
+      "address": "Jl. Tunjungan No. 15, Surabaya",
+      "description": "Cabang GymMaster untuk area Surabaya."
+    }
+  }
+}
+```
+
+### Failed Response `400`
+
+```json
+{
+  "success": false,
+  "message": "Gym code wajib ada di URL."
+}
+```
+
+### Failed Response `404`
+
+```json
+{
+  "success": false,
+  "message": "Brand gym tidak ditemukan."
+}
+```
+
+### cURL
+
+```bash
+curl --location 'http://api_gymmaster_id.test/api/gym/brand/detail/GM-SBY-01'
+```
+
+---
+
+## 5. Request Join Brand Gym
 
 Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/join.php`.
 
@@ -355,7 +412,7 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/join.php
 ```json
 {
   "success": true,
-  "message": "Request join brand gym berhasil.",
+  "message": "Request join brand gym berhasil dikirim.",
   "data": {
     "member": {
       "id": 1,
@@ -370,15 +427,49 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/join.php
       "city": "Surabaya",
       "address": "Jl. Tunjungan No. 15, Surabaya",
       "description": "Cabang GymMaster untuk area Surabaya.",
-      "is_joined": true,
-      "status": "joined",
-      "joined_at": "2026-03-31 10:22:26"
+      "is_joined": false,
+      "can_request_join": false,
+      "status": "pending",
+      "requested_at": "2026-04-01 14:20:00",
+      "approved_at": null,
+      "joined_at": null
     }
   }
 }
 ```
 
-### Success Response Jika Sudah Pernah Join `200`
+### Success Response Jika Masih Pending `200`
+
+```json
+{
+  "success": true,
+  "message": "Request join brand gym sedang menunggu persetujuan.",
+  "data": {
+    "member": {
+      "id": 1,
+      "member_code": "ED2S-QKGX-GK07-M162",
+      "name": "MEMBER 010",
+      "email": "aizen@dummy.com"
+    },
+    "gym": {
+      "id": 3,
+      "gym_code": "GM-SBY-01",
+      "name": "GymMaster Tunjungan",
+      "city": "Surabaya",
+      "address": "Jl. Tunjungan No. 15, Surabaya",
+      "description": "Cabang GymMaster untuk area Surabaya.",
+      "is_joined": false,
+      "can_request_join": false,
+      "status": "pending",
+      "requested_at": "2026-04-01 14:20:00",
+      "approved_at": null,
+      "joined_at": null
+    }
+  }
+}
+```
+
+### Success Response Jika Sudah Join `200`
 
 ```json
 {
@@ -399,8 +490,11 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/join.php
       "address": "Jl. Tunjungan No. 15, Surabaya",
       "description": "Cabang GymMaster untuk area Surabaya.",
       "is_joined": true,
+      "can_request_join": false,
       "status": "joined",
-      "joined_at": "2026-03-31 10:22:26"
+      "requested_at": "2026-04-01 14:20:00",
+      "approved_at": "2026-04-01 14:25:00",
+      "joined_at": "2026-04-01 14:25:00"
     }
   }
 }
@@ -441,7 +535,186 @@ curl --location --request POST 'http://api_gymmaster_id.test/api/gym/member/join
 
 ---
 
-## 5. List Gym Yang Sudah Di-Join
+## 6. Approve Request Join Brand Gym
+
+Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/approve.php`.
+
+- Method: `POST`
+- URL: `/api/gym/member/approve/{member_code}/{gym_code}`
+- Tidak butuh body request
+
+### Success Response `200`
+
+```json
+{
+  "success": true,
+  "message": "Request join brand gym berhasil disetujui.",
+  "data": {
+    "member": {
+      "id": 1,
+      "member_code": "ED2S-QKGX-GK07-M162",
+      "name": "MEMBER 010",
+      "email": "aizen@dummy.com"
+    },
+    "gym": {
+      "id": 3,
+      "gym_code": "GM-SBY-01",
+      "name": "GymMaster Tunjungan",
+      "city": "Surabaya",
+      "address": "Jl. Tunjungan No. 15, Surabaya",
+      "description": "Cabang GymMaster untuk area Surabaya.",
+      "is_joined": true,
+      "can_request_join": false,
+      "status": "joined",
+      "requested_at": "2026-04-01 14:20:00",
+      "approved_at": "2026-04-01 14:25:00",
+      "joined_at": "2026-04-01 14:25:00"
+    }
+  }
+}
+```
+
+### Failed Response `404` Jika Belum Pernah Request
+
+```json
+{
+  "success": false,
+  "message": "Request join brand gym belum dibuat."
+}
+```
+
+### cURL
+
+```bash
+curl --location --request POST 'http://api_gymmaster_id.test/api/gym/member/approve/ED2S-QKGX-GK07-M162/GM-SBY-01'
+```
+
+---
+
+## 6A. Scan QR Member Untuk Catat Akses
+
+Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/access.php`.
+
+- Method: `GET`
+- URL: `/api/gym/member/access/{member_code}/{gym_code}`
+- Endpoint ini cocok dijadikan isi QR pada halaman detail brand di aplikasi member.
+
+### Success Response `201`
+
+```json
+{
+  "success": true,
+  "message": "Akses member berhasil dicatat.",
+  "data": {
+    "member": {
+      "id": 1,
+      "member_code": "ED2S-QKGX-GK07-M162",
+      "name": "MEMBER 010",
+      "email": "aizen@dummy.com"
+    },
+    "gym": {
+      "id": 1,
+      "gym_code": "GM-BDG-01",
+      "name": "GymMaster Braga",
+      "city": "Bandung",
+      "address": "Jl. Braga No. 10, Bandung",
+      "description": "Cabang pusat GymMaster area Bandung.",
+      "is_joined": true,
+      "can_request_join": false,
+      "status": "joined",
+      "requested_at": "2026-04-01 09:00:00",
+      "approved_at": "2026-04-01 09:05:00",
+      "joined_at": "2026-04-01 09:05:00"
+    },
+    "access_log": {
+      "id": 101,
+      "access_method": "qr",
+      "accessed_at": "2026-04-02 00:20:00"
+    }
+  }
+}
+```
+
+### Failed Response `403`
+
+```json
+{
+  "success": false,
+  "message": "Akses ditolak. Membership member di brand gym ini belum aktif."
+}
+```
+
+### cURL
+
+```bash
+curl --location 'http://api_gymmaster_id.test/api/gym/member/access/ED2S-QKGX-GK07-M162/GM-BDG-01'
+```
+
+---
+
+## 6B. History Akses Member Per Brand
+
+Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/history.php`.
+
+- Method: `GET`
+- URL: `/api/gym/member/history/{member_code}/{gym_code}`
+- Query opsional: `?limit=20`
+
+### Success Response `200`
+
+```json
+{
+  "success": true,
+  "message": "History akses member berhasil diambil.",
+  "data": {
+    "member": {
+      "id": 1,
+      "member_code": "ED2S-QKGX-GK07-M162",
+      "name": "MEMBER 010",
+      "email": "aizen@dummy.com"
+    },
+    "gym": {
+      "id": 1,
+      "gym_code": "GM-BDG-01",
+      "name": "GymMaster Braga",
+      "city": "Bandung",
+      "address": "Jl. Braga No. 10, Bandung",
+      "description": "Cabang pusat GymMaster area Bandung.",
+      "is_joined": true,
+      "can_request_join": false,
+      "status": "joined",
+      "requested_at": "2026-04-01 09:00:00",
+      "approved_at": "2026-04-01 09:05:00",
+      "joined_at": "2026-04-01 09:05:00"
+    },
+    "summary": {
+      "total": 2,
+      "limit": 20
+    },
+    "history": [
+      {
+        "id": 101,
+        "access_method": "qr",
+        "accessed_at": "2026-04-02 00:20:00"
+      },
+      {
+        "id": 100,
+        "access_method": "qr",
+        "accessed_at": "2026-04-01 18:15:00"
+      }
+    ]
+  }
+}
+```
+
+### cURL
+
+```bash
+curl --location 'http://api_gymmaster_id.test/api/gym/member/history/ED2S-QKGX-GK07-M162/GM-BDG-01?limit=20'
+```
+
+---
+## 7. List Gym Yang Sudah Join
 
 Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/joined.php`.
 
@@ -453,7 +726,7 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/joi
 ```json
 {
   "success": true,
-  "message": "List gym yang sudah di-join berhasil diambil.",
+  "message": "List gym yang sudah join berhasil diambil.",
   "data": {
     "member": {
       "id": 1,
@@ -461,7 +734,7 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/joi
       "name": "MEMBER 010",
       "email": "aizen@dummy.com"
     },
-    "total": 3,
+    "total": 2,
     "gyms": [
       {
         "id": 1,
@@ -471,8 +744,11 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/joi
         "address": "Jl. Braga No. 10, Bandung",
         "description": "Cabang pusat GymMaster area Bandung.",
         "is_joined": true,
+        "can_request_join": false,
         "status": "joined",
-        "joined_at": "2026-03-31 10:21:38"
+        "requested_at": "2026-04-01 09:00:00",
+        "approved_at": "2026-04-01 09:05:00",
+        "joined_at": "2026-04-01 09:05:00"
       }
     ]
   }
@@ -505,19 +781,20 @@ curl --location 'http://api_gymmaster_id.test/api/gym/member/list/joined/ED2S-QK
 
 ---
 
-## 6. List Gym Yang Belum Di-Join
+## 8. List Brand Gym Available
 
 Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/not-joined.php`.
 
 - Method: `GET`
 - URL: `/api/gym/member/list/not-joined/{member_code}`
+- Endpoint ini mengembalikan brand dengan status `request` atau `pending`
 
 ### Success Response `200`
 
 ```json
 {
   "success": true,
-  "message": "List gym yang belum di-join berhasil diambil.",
+  "message": "List brand gym available berhasil diambil.",
   "data": {
     "member": {
       "id": 1,
@@ -535,29 +812,28 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/not
         "address": "Jl. Bulevar Summarecon No. 21, Bekasi",
         "description": "Cabang ramai untuk area Bekasi.",
         "is_joined": false,
-        "status": "not_joined",
+        "can_request_join": true,
+        "status": "request",
+        "requested_at": null,
+        "approved_at": null,
+        "joined_at": null
+      },
+      {
+        "id": 3,
+        "gym_code": "GM-SBY-01",
+        "name": "GymMaster Tunjungan",
+        "city": "Surabaya",
+        "address": "Jl. Tunjungan No. 15, Surabaya",
+        "description": "Cabang GymMaster untuk area Surabaya.",
+        "is_joined": false,
+        "can_request_join": false,
+        "status": "pending",
+        "requested_at": "2026-04-01 14:20:00",
+        "approved_at": null,
         "joined_at": null
       }
     ]
   }
-}
-```
-
-### Failed Response `400`
-
-```json
-{
-  "success": false,
-  "message": "Member code wajib ada di URL."
-}
-```
-
-### Failed Response `404`
-
-```json
-{
-  "success": false,
-  "message": "Member tidak ditemukan."
 }
 ```
 
@@ -569,14 +845,15 @@ curl --location 'http://api_gymmaster_id.test/api/gym/member/list/not-joined/ED2
 
 ---
 
-## 7. List Semua Gym
+## 9. List Semua Gym
 
 Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/all.php`.
 
 - Method: `GET`
-- URL: `/api/gym/member/list/all/{member_code}`
+- URL: `/api/gym/member/list/all`
+- Query opsional: `?member_code=ED2S-QKGX-GK07-M162`
 
-### Success Response `200`
+### Success Response `200` Dengan `member_code`
 
 ```json
 {
@@ -591,8 +868,9 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/all
     },
     "summary": {
       "total": 5,
-      "joined": 3,
-      "not_joined": 2
+      "request": 2,
+      "pending": 1,
+      "joined": 2
     },
     "gyms": [
       {
@@ -603,8 +881,25 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/all
         "address": "Jl. Braga No. 10, Bandung",
         "description": "Cabang pusat GymMaster area Bandung.",
         "is_joined": true,
+        "can_request_join": false,
         "status": "joined",
-        "joined_at": "2026-03-31 10:21:38"
+        "requested_at": "2026-04-01 09:00:00",
+        "approved_at": "2026-04-01 09:05:00",
+        "joined_at": "2026-04-01 09:05:00"
+      },
+      {
+        "id": 3,
+        "gym_code": "GM-SBY-01",
+        "name": "GymMaster Tunjungan",
+        "city": "Surabaya",
+        "address": "Jl. Tunjungan No. 15, Surabaya",
+        "description": "Cabang GymMaster untuk area Surabaya.",
+        "is_joined": false,
+        "can_request_join": false,
+        "status": "pending",
+        "requested_at": "2026-04-01 14:20:00",
+        "approved_at": null,
+        "joined_at": null
       },
       {
         "id": 4,
@@ -614,7 +909,10 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/all
         "address": "Jl. Bulevar Summarecon No. 21, Bekasi",
         "description": "Cabang ramai untuk area Bekasi.",
         "is_joined": false,
-        "status": "not_joined",
+        "can_request_join": true,
+        "status": "request",
+        "requested_at": null,
+        "approved_at": null,
         "joined_at": null
       }
     ]
@@ -622,16 +920,41 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/all
 }
 ```
 
-### Failed Response `400`
+### Success Response `200` Tanpa `member_code`
 
 ```json
 {
-  "success": false,
-  "message": "Member code wajib ada di URL."
+  "success": true,
+  "message": "List semua gym berhasil diambil tanpa filter member.",
+  "data": {
+    "member": null,
+    "summary": {
+      "total": 5,
+      "request": 5,
+      "pending": 0,
+      "joined": 0
+    },
+    "gyms": [
+      {
+        "id": 1,
+        "gym_code": "GM-BDG-01",
+        "name": "GymMaster Braga",
+        "city": "Bandung",
+        "address": "Jl. Braga No. 10, Bandung",
+        "description": "Cabang pusat GymMaster area Bandung.",
+        "is_joined": false,
+        "can_request_join": true,
+        "status": "request",
+        "requested_at": null,
+        "approved_at": null,
+        "joined_at": null
+      }
+    ]
+  }
 }
 ```
 
-### Failed Response `404`
+### Failed Response `404` Jika `member_code` Tidak Valid
 
 ```json
 {
@@ -643,11 +966,12 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/all
 ### cURL
 
 ```bash
-curl --location 'http://api_gymmaster_id.test/api/gym/member/list/all/ED2S-QKGX-GK07-M162'
+curl --location 'http://api_gymmaster_id.test/api/gym/member/list/all'
+
+curl --location 'http://api_gymmaster_id.test/api/gym/member/list/all?member_code=ED2S-QKGX-GK07-M162'
 ```
 
 ---
-
 ## Seed Data Yang Sudah Tersedia
 
 ### Member Default
@@ -664,8 +988,11 @@ curl --location 'http://api_gymmaster_id.test/api/gym/member/list/all/ED2S-QKGX-
 - `GM-BKS-01` - GymMaster Summarecon
 - `GM-YK-01` - GymMaster Malioboro
 
-### Default Join Member Sample
+### Default Status Member Sample
 
-Saat ini member sample sudah pernah join ke beberapa brand gym. Untuk melihat status terbaru, langsung panggil:
+Saat ini member sample default sudah punya kombinasi status `joined`, `pending`, dan `request` tergantung data terbaru di database.
 
-- `GET /api/gym/member/list/all/ED2S-QKGX-GK07-M162`
+Untuk melihat status terbaru, langsung panggil:
+
+- `GET /api/gym/member/list/all`
+- Query opsional: `member_code=ED2S-QKGX-GK07-M162`

@@ -182,3 +182,137 @@ function find_gym_brand_by_code(string $gymCode): ?array
 
     return is_array($brand) ? $brand : null;
 }
+
+function find_member_gym_join(int $userId, int $gymBrandId): ?array
+{
+    $statement = db()->prepare(
+        'SELECT id, user_id, gym_brand_id, status, requested_at, approved_at, joined_at, created_at, updated_at
+         FROM member_gym_joins
+         WHERE user_id = :user_id AND gym_brand_id = :gym_brand_id
+         LIMIT 1'
+    );
+    $statement->execute([
+        'user_id' => $userId,
+        'gym_brand_id' => $gymBrandId,
+    ]);
+
+    $membership = $statement->fetch();
+
+    return is_array($membership) ? $membership : null;
+}
+
+function resolve_gym_membership_status(?array $membership): array
+{
+    if ($membership === null) {
+        return [
+            'status' => 'request',
+            'is_joined' => false,
+            'can_request_join' => true,
+            'requested_at' => null,
+            'approved_at' => null,
+            'joined_at' => null,
+        ];
+    }
+
+    $status = strtolower(trim((string) ($membership['status'] ?? '')));
+
+    if ($status === '') {
+        $status = $membership['joined_at'] !== null ? 'joined' : 'pending';
+    }
+
+    if ($status === 'joined') {
+        return [
+            'status' => 'joined',
+            'is_joined' => true,
+            'can_request_join' => false,
+            'requested_at' => $membership['requested_at'] ?? null,
+            'approved_at' => $membership['approved_at'] ?? null,
+            'joined_at' => $membership['joined_at'] ?? null,
+        ];
+    }
+
+    return [
+        'status' => 'pending',
+        'is_joined' => false,
+        'can_request_join' => false,
+        'requested_at' => $membership['requested_at'] ?? null,
+        'approved_at' => $membership['approved_at'] ?? null,
+        'joined_at' => $membership['joined_at'] ?? null,
+    ];
+}
+
+function gym_brand_payload(array $brand, ?array $membership = null): array
+{
+    $status = resolve_gym_membership_status($membership);
+
+    return [
+        'id' => (int) $brand['id'],
+        'gym_code' => $brand['gym_code'],
+        'name' => $brand['name'],
+        'city' => $brand['city'],
+        'address' => $brand['address'],
+        'description' => $brand['description'],
+        'is_joined' => $status['is_joined'],
+        'can_request_join' => $status['can_request_join'],
+        'status' => $status['status'],
+        'requested_at' => $status['requested_at'],
+        'approved_at' => $status['approved_at'],
+        'joined_at' => $status['joined_at'],
+    ];
+}
+function find_active_member_gym_join(int $userId, int $gymBrandId): ?array
+{
+    $membership = find_member_gym_join($userId, $gymBrandId);
+
+    if ($membership === null) {
+        return null;
+    }
+
+    return strtolower((string) ($membership['status'] ?? '')) === 'joined'
+        ? $membership
+        : null;
+}
+
+function record_member_gym_access(int $userId, int $gymBrandId, string $accessMethod = 'qr'): array
+{
+    $insert = db()->prepare(
+        'INSERT INTO member_gym_access_logs (user_id, gym_brand_id, access_method, accessed_at, created_at)
+         VALUES (:user_id, :gym_brand_id, :access_method, NOW(), NOW())'
+    );
+    $insert->execute([
+        'user_id' => $userId,
+        'gym_brand_id' => $gymBrandId,
+        'access_method' => $accessMethod,
+    ]);
+
+    $statement = db()->prepare(
+        'SELECT id, user_id, gym_brand_id, access_method, accessed_at, created_at
+         FROM member_gym_access_logs
+         WHERE id = :id
+         LIMIT 1'
+    );
+    $statement->execute([
+        'id' => (int) db()->lastInsertId(),
+    ]);
+
+    return $statement->fetch() ?: [];
+}
+
+function list_member_gym_access_logs(int $userId, int $gymBrandId, int $limit = 20): array
+{
+    $limit = max(1, min($limit, 100));
+
+    $statement = db()->prepare(
+        "SELECT id, user_id, gym_brand_id, access_method, accessed_at, created_at
+         FROM member_gym_access_logs
+         WHERE user_id = :user_id AND gym_brand_id = :gym_brand_id
+         ORDER BY accessed_at DESC, id DESC
+         LIMIT {$limit}"
+    );
+    $statement->execute([
+        'user_id' => $userId,
+        'gym_brand_id' => $gymBrandId,
+    ]);
+
+    return $statement->fetchAll();
+}

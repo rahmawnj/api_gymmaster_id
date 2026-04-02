@@ -50,15 +50,37 @@ CREATE TABLE IF NOT EXISTS `gym_brands` (
     UNIQUE KEY `gym_brands_gym_code_unique` (`gym_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS `member_gym_access_logs` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `gym_brand_id` BIGINT UNSIGNED NOT NULL,
+    `access_method` VARCHAR(30) NOT NULL DEFAULT 'qr',
+    `accessed_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `member_gym_access_logs_user_index` (`user_id`),
+    KEY `member_gym_access_logs_brand_index` (`gym_brand_id`),
+    KEY `member_gym_access_logs_accessed_at_index` (`accessed_at`),
+    CONSTRAINT `member_gym_access_logs_user_id_foreign`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `member_gym_access_logs_gym_brand_id_foreign`
+        FOREIGN KEY (`gym_brand_id`) REFERENCES `gym_brands` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `member_gym_joins` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `user_id` BIGINT UNSIGNED NOT NULL,
     `gym_brand_id` BIGINT UNSIGNED NOT NULL,
-    `joined_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `status` ENUM('pending', 'joined') NOT NULL DEFAULT 'pending',
+    `requested_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `approved_at` DATETIME NULL DEFAULT NULL,
+    `joined_at` DATETIME NULL DEFAULT NULL,
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
     UNIQUE KEY `member_gym_joins_user_brand_unique` (`user_id`, `gym_brand_id`),
     KEY `member_gym_joins_brand_index` (`gym_brand_id`),
+    KEY `member_gym_joins_status_index` (`status`),
     CONSTRAINT `member_gym_joins_user_id_foreign`
         FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
     CONSTRAINT `member_gym_joins_gym_brand_id_foreign`
@@ -115,8 +137,55 @@ INSERT INTO `gym_brands` (`gym_code`, `name`, `city`, `address`, `description`)
 SELECT 'GM-YK-01', 'GymMaster Malioboro', 'Yogyakarta', 'Jl. Malioboro No. 50, Yogyakarta', 'Cabang strategis untuk area Yogyakarta.'
 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `gym_brands` WHERE `gym_code` = 'GM-YK-01');
 
-INSERT INTO `member_gym_joins` (`user_id`, `gym_brand_id`, `joined_at`, `created_at`)
-SELECT u.id, gb.id, NOW(), NOW()
+INSERT INTO `gym_brands` (`gym_code`, `name`, `city`, `address`, `description`)
+SELECT
+    brand_seed.`gym_code`,
+    brand_seed.`name`,
+    brand_seed.`city`,
+    brand_seed.`address`,
+    brand_seed.`description`
+FROM (
+    SELECT
+        CONCAT('GM-', city_seed.`city_code`, '-', LPAD(numbers.`seq_num`, 3, '0')) AS `gym_code`,
+        CONCAT('GymMaster ', city_seed.`branch_name`, ' ', LPAD(numbers.`seq_num`, 3, '0')) AS `name`,
+        city_seed.`city` AS `city`,
+        CONCAT(city_seed.`street_name`, ' No. ', numbers.`seq_num`, ', ', city_seed.`city`) AS `address`,
+        CONCAT(city_seed.`description_prefix`, ' Cabang ke-', numbers.`seq_num`, '.') AS `description`
+    FROM (
+        SELECT ones.`digit` + (tens.`digit` * 10) + (hundreds.`digit` * 100) + 1 AS `seq_num`
+        FROM (
+            SELECT 0 AS `digit` UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+            UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9
+        ) AS `ones`
+        CROSS JOIN (
+            SELECT 0 AS `digit` UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+            UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9
+        ) AS `tens`
+        CROSS JOIN (
+            SELECT 0 AS `digit` UNION ALL SELECT 1
+        ) AS `hundreds`
+    ) AS `numbers`
+    INNER JOIN (
+        SELECT 0 AS `sort_order`, 'BDG' AS `city_code`, 'Cihampelas' AS `branch_name`, 'Bandung' AS `city`, 'Jl. Cihampelas' AS `street_name`, 'Cabang aktif untuk area Bandung.' AS `description_prefix`
+        UNION ALL SELECT 1, 'JKT', 'Kuningan', 'Jakarta', 'Jl. HR Rasuna Said', 'Cabang premium untuk area Jakarta.'
+        UNION ALL SELECT 2, 'SBY', 'Darmo', 'Surabaya', 'Jl. Raya Darmo', 'Cabang favorit member area Surabaya.'
+        UNION ALL SELECT 3, 'BKS', 'Harapan Indah', 'Bekasi', 'Jl. Harapan Indah Boulevard', 'Cabang berkembang pesat di area Bekasi.'
+        UNION ALL SELECT 4, 'YK', 'Kaliurang', 'Yogyakarta', 'Jl. Kaliurang', 'Cabang strategis untuk area Yogyakarta.'
+        UNION ALL SELECT 5, 'DPS', 'Renon', 'Denpasar', 'Jl. Raya Puputan', 'Cabang populer untuk area Denpasar.'
+        UNION ALL SELECT 6, 'SMG', 'Simpang Lima', 'Semarang', 'Jl. Pandanaran', 'Cabang ramai untuk area Semarang.'
+        UNION ALL SELECT 7, 'MLG', 'Soekarno Hatta', 'Malang', 'Jl. Soekarno Hatta', 'Cabang andalan untuk area Malang.'
+        UNION ALL SELECT 8, 'MDN', 'Ringroad', 'Medan', 'Jl. Gagak Hitam', 'Cabang utama untuk area Medan.'
+        UNION ALL SELECT 9, 'PKB', 'Sudirman', 'Pekanbaru', 'Jl. Jenderal Sudirman', 'Cabang pilihan untuk area Pekanbaru.'
+    ) AS `city_seed`
+        ON city_seed.`sort_order` = MOD(numbers.`seq_num` - 6, 10)
+    WHERE numbers.`seq_num` BETWEEN 6 AND 200
+) AS `brand_seed`
+LEFT JOIN `gym_brands` AS `existing`
+    ON `existing`.`gym_code` = `brand_seed`.`gym_code`
+WHERE `existing`.`id` IS NULL;
+
+INSERT INTO `member_gym_joins` (`user_id`, `gym_brand_id`, `status`, `requested_at`, `approved_at`, `joined_at`, `created_at`, `updated_at`)
+SELECT u.id, gb.id, 'joined', NOW(), NOW(), NOW(), NOW(), NOW()
 FROM `users` u
 INNER JOIN `gym_brands` gb ON gb.`gym_code` = 'GM-BDG-01'
 WHERE u.`member_code` = 'ED2S-QKGX-GK07-M162'
@@ -124,11 +193,12 @@ WHERE u.`member_code` = 'ED2S-QKGX-GK07-M162'
       SELECT 1 FROM `member_gym_joins` mgj WHERE mgj.`user_id` = u.`id` AND mgj.`gym_brand_id` = gb.`id`
   );
 
-INSERT INTO `member_gym_joins` (`user_id`, `gym_brand_id`, `joined_at`, `created_at`)
-SELECT u.id, gb.id, NOW(), NOW()
+INSERT INTO `member_gym_joins` (`user_id`, `gym_brand_id`, `status`, `requested_at`, `approved_at`, `joined_at`, `created_at`, `updated_at`)
+SELECT u.id, gb.id, 'joined', NOW(), NOW(), NOW(), NOW(), NOW()
 FROM `users` u
 INNER JOIN `gym_brands` gb ON gb.`gym_code` = 'GM-JKT-01'
 WHERE u.`member_code` = 'ED2S-QKGX-GK07-M162'
   AND NOT EXISTS (
       SELECT 1 FROM `member_gym_joins` mgj WHERE mgj.`user_id` = u.`id` AND mgj.`gym_brand_id` = gb.`id`
   );
+

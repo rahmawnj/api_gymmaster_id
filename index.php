@@ -127,10 +127,14 @@ if ($endpoint === '') {
             'POST /api/auth/login',
             'POST /api/auth/register',
             'POST /api/auth/profile/member/update/{member_code}',
+            'GET /api/gym/brand/detail/{gym_code}',
             'POST /api/gym/member/join/{member_code}/{gym_code}',
+            'POST /api/gym/member/approve/{member_code}/{gym_code}',
+            'GET /api/gym/member/access/{member_code}/{gym_code}',
+            'GET /api/gym/member/history/{member_code}/{gym_code}',
             'GET /api/gym/member/list/joined/{member_code}',
             'GET /api/gym/member/list/not-joined/{member_code}',
-            'GET /api/gym/member/list/all/{member_code}',
+            'GET /api/gym/member/list/all',
         ],
     ]);
 }
@@ -144,6 +148,20 @@ foreach ($segments as $segment) {
             'message' => 'Format route tidak valid.',
         ]);
     }
+}
+
+if (
+    count($segments) > 4
+    && $segments[0] === 'gym'
+    && $segments[1] === 'member'
+    && $segments[2] === 'list'
+    && $segments[3] === 'all'
+) {
+    json_response(404, [
+        'success' => false,
+        'message' => 'Endpoint tidak ditemukan.',
+        'endpoint' => '/api/' . $endpoint,
+    ]);
 }
 
 $handlerFile = null;
@@ -171,3 +189,4 @@ if ($handlerFile === null) {
 set_route_params($routeParams);
 
 require $handlerFile;
+

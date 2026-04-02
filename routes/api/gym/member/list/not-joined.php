@@ -23,33 +23,36 @@ if ($user === null) {
 }
 
 $statement = db()->prepare(
-    'SELECT gb.id, gb.gym_code, gb.name, gb.city, gb.address, gb.description
+    'SELECT gb.id, gb.gym_code, gb.name, gb.city, gb.address, gb.description,
+            mgj.id AS membership_id, mgj.status AS membership_status, mgj.requested_at, mgj.approved_at, mgj.joined_at
      FROM gym_brands gb
      LEFT JOIN member_gym_joins mgj
         ON mgj.gym_brand_id = gb.id AND mgj.user_id = :user_id
-     WHERE mgj.id IS NULL
+     WHERE mgj.id IS NULL OR mgj.status = :status
      ORDER BY gb.name ASC'
 );
-$statement->execute(['user_id' => (int) $user['id']]);
+$statement->execute([
+    'user_id' => (int) $user['id'],
+    'status' => 'pending',
+]);
 $rows = $statement->fetchAll();
 
 $gyms = array_map(static function (array $row): array {
-    return [
-        'id' => (int) $row['id'],
-        'gym_code' => $row['gym_code'],
-        'name' => $row['name'],
-        'city' => $row['city'],
-        'address' => $row['address'],
-        'description' => $row['description'],
-        'is_joined' => false,
-        'status' => 'not_joined',
-        'joined_at' => null,
-    ];
+    $membership = $row['membership_id'] === null
+        ? null
+        : [
+            'status' => $row['membership_status'],
+            'requested_at' => $row['requested_at'],
+            'approved_at' => $row['approved_at'],
+            'joined_at' => $row['joined_at'],
+        ];
+
+    return gym_brand_payload($row, $membership);
 }, $rows);
 
 json_response(200, [
     'success' => true,
-    'message' => 'List gym yang belum di-join berhasil diambil.',
+    'message' => 'List brand gym available berhasil diambil.',
     'data' => [
         'member' => [
             'id' => (int) $user['id'],

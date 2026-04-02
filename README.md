@@ -7,7 +7,7 @@ Struktur ini memakai native PHP tanpa framework, dengan konsep:
 - URL tetap bersih tanpa `.php`
 - Auth sudah tersambung ke MySQL lokal
 - Mendukung URL dinamis seperti `/api/auth/profile/member/update/{member_code}`
-- Mendukung fitur brand gym: join, list joined, list not-joined, dan list all
+- Mendukung fitur brand gym: detail, request join, approval, dan status `request` / `pending` / `joined`
 
 Dokumentasi lengkap semua endpoint ada di `docs/API_DOCUMENTATION.md`.
 
@@ -34,7 +34,10 @@ Dokumentasi lengkap semua endpoint ada di `docs/API_DOCUMENTATION.md`.
         |       `-- member/
         |           `-- update.php
         `-- gym/
+            |-- brand/
+            |   `-- detail.php
             `-- member/
+                |-- approve.php
                 |-- join.php
                 `-- list/
                     |-- all.php
