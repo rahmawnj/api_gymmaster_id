@@ -6,7 +6,7 @@ USE `api_gymmaster_id`;
 
 CREATE TABLE IF NOT EXISTS `users` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    `member_code` VARCHAR(24) NOT NULL,
+    `member_code` VARCHAR(24) NULL DEFAULT NULL,
     `name` VARCHAR(100) NOT NULL,
     `email` VARCHAR(150) NOT NULL,
     `password` VARCHAR(255) NOT NULL,
@@ -65,6 +65,31 @@ CREATE TABLE IF NOT EXISTS `member_gym_access_logs` (
         FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
     CONSTRAINT `member_gym_access_logs_gym_brand_id_foreign`
         FOREIGN KEY (`gym_brand_id`) REFERENCES `gym_brands` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `member_gym_access_requests` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `gym_brand_id` BIGINT UNSIGNED NOT NULL,
+    `request_token` CHAR(64) NOT NULL,
+    `status` ENUM('pending', 'scanned', 'expired') NOT NULL DEFAULT 'pending',
+    `requested_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `expires_at` DATETIME NOT NULL,
+    `scanned_at` DATETIME NULL DEFAULT NULL,
+    `access_log_id` BIGINT UNSIGNED NULL DEFAULT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `member_gym_access_requests_token_unique` (`request_token`),
+    KEY `member_gym_access_requests_user_brand_status_index` (`user_id`, `gym_brand_id`, `status`),
+    KEY `member_gym_access_requests_expires_at_index` (`expires_at`),
+    KEY `member_gym_access_requests_access_log_id_index` (`access_log_id`),
+    CONSTRAINT `member_gym_access_requests_user_id_foreign`
+        FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `member_gym_access_requests_gym_brand_id_foreign`
+        FOREIGN KEY (`gym_brand_id`) REFERENCES `gym_brands` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `member_gym_access_requests_access_log_id_foreign`
+        FOREIGN KEY (`access_log_id`) REFERENCES `member_gym_access_logs` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `member_gym_joins` (

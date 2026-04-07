@@ -50,11 +50,15 @@ if ($membership === null) {
     ]);
 }
 
-$accessLog = record_member_gym_access((int) $user['id'], (int) $brand['id'], 'qr');
+$createdRequest = create_member_gym_access_request((int) $user['id'], (int) $brand['id']);
+$accessRequest = member_gym_access_request_payload(
+    $createdRequest['request'] ?? [],
+    $createdRequest['request_token'] ?? null
+);
 
 json_response(201, [
     'success' => true,
-    'message' => 'Akses member berhasil dicatat.',
+    'message' => 'Request scan QR berhasil dibuat.',
     'data' => [
         'member' => [
             'id' => (int) $user['id'],
@@ -63,10 +67,6 @@ json_response(201, [
             'email' => $user['email'],
         ],
         'gym' => gym_brand_payload($brand, $membership),
-        'access_log' => [
-            'id' => (int) ($accessLog['id'] ?? 0),
-            'access_method' => $accessLog['access_method'] ?? 'qr',
-            'accessed_at' => $accessLog['accessed_at'] ?? null,
-        ],
+        'access_request' => $accessRequest,
     ],
 ]);

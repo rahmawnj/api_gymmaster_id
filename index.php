@@ -89,6 +89,17 @@ function current_path(): string
     return '/' . ltrim($requestPath, '/');
 }
 
+function api_url(string $path = ''): string
+{
+    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+    $scriptDir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/'));
+    $basePath = $scriptDir === '/' ? '' : rtrim($scriptDir, '/');
+    $normalizedPath = $path === '' ? '' : '/' . ltrim($path, '/');
+
+    return $scheme . '://' . $host . $basePath . $normalizedPath;
+}
+
 function set_route_params(array $params): void
 {
     $GLOBALS['routeParams'] = array_values($params);
@@ -131,6 +142,9 @@ if ($endpoint === '') {
             'POST /api/gym/member/join/{member_code}/{gym_code}',
             'POST /api/gym/member/approve/{member_code}/{gym_code}',
             'GET /api/gym/member/access/{member_code}/{gym_code}',
+            'GET /api/gym/member/access/status/{request_token}',
+            'GET /api/gym/member/access/scan/{request_token}',
+            'POST /api/gym/member/access/scan/{request_token}',
             'GET /api/gym/member/history/{member_code}/{gym_code}',
             'GET /api/gym/member/list/joined/{member_code}',
             'GET /api/gym/member/list/not-joined/{member_code}',
@@ -164,17 +178,36 @@ if (
     ]);
 }
 
+$customRouteMap = [
+    'gym/member/access/status' => __DIR__ . DIRECTORY_SEPARATOR . 'routes' . DIRECTORY_SEPARATOR . 'api' . DIRECTORY_SEPARATOR . 'gym' . DIRECTORY_SEPARATOR . 'member' . DIRECTORY_SEPARATOR . 'access-status.php',
+    'gym/member/access/scan' => __DIR__ . DIRECTORY_SEPARATOR . 'routes' . DIRECTORY_SEPARATOR . 'api' . DIRECTORY_SEPARATOR . 'gym' . DIRECTORY_SEPARATOR . 'member' . DIRECTORY_SEPARATOR . 'access-scan.php',
+];
+
 $handlerFile = null;
 $routeParams = [];
+$matchedCustomPrefix = null;
 
-for ($length = count($segments); $length > 0; $length--) {
-    $candidateSegments = array_slice($segments, 0, $length);
-    $candidateFile = __DIR__ . DIRECTORY_SEPARATOR . 'routes' . DIRECTORY_SEPARATOR . 'api' . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $candidateSegments) . '.php';
+foreach ($customRouteMap as $prefix => $customHandlerFile) {
+    $prefixSegments = explode('/', $prefix);
 
-    if (is_file($candidateFile)) {
-        $handlerFile = $candidateFile;
-        $routeParams = array_slice($segments, $length);
+    if (array_slice($segments, 0, count($prefixSegments)) === $prefixSegments) {
+        $matchedCustomPrefix = $prefixSegments;
+        $handlerFile = $customHandlerFile;
+        $routeParams = array_slice($segments, count($prefixSegments));
         break;
+    }
+}
+
+if ($matchedCustomPrefix === null) {
+    for ($length = count($segments); $length > 0; $length--) {
+        $candidateSegments = array_slice($segments, 0, $length);
+        $candidateFile = __DIR__ . DIRECTORY_SEPARATOR . 'routes' . DIRECTORY_SEPARATOR . 'api' . DIRECTORY_SEPARATOR . implode(DIRECTORY_SEPARATOR, $candidateSegments) . '.php';
+
+        if (is_file($candidateFile)) {
+            $handlerFile = $candidateFile;
+            $routeParams = array_slice($segments, $length);
+            break;
+        }
     }
 }
 

@@ -168,6 +168,23 @@ function find_user_by_member_code(string $memberCode): ?array
     return is_array($user) ? $user : null;
 }
 
+function find_user_by_id(int $userId): ?array
+{
+    $statement = db()->prepare(
+        'SELECT id, member_code, name, email, phone, province_id, city_id, district_id, sub_district_id, post_code, address
+         FROM users
+         WHERE id = :id
+         LIMIT 1'
+    );
+    $statement->execute([
+        'id' => $userId,
+    ]);
+
+    $user = $statement->fetch();
+
+    return is_array($user) ? $user : null;
+}
+
 function find_gym_brand_by_code(string $gymCode): ?array
 {
     $statement = db()->prepare(
@@ -177,6 +194,23 @@ function find_gym_brand_by_code(string $gymCode): ?array
          LIMIT 1'
     );
     $statement->execute(['gym_code' => $gymCode]);
+
+    $brand = $statement->fetch();
+
+    return is_array($brand) ? $brand : null;
+}
+
+function find_gym_brand_by_id(int $gymBrandId): ?array
+{
+    $statement = db()->prepare(
+        'SELECT id, gym_code, name, city, address, description
+         FROM gym_brands
+         WHERE id = :id
+         LIMIT 1'
+    );
+    $statement->execute([
+        'id' => $gymBrandId,
+    ]);
 
     $brand = $statement->fetch();
 
@@ -260,6 +294,7 @@ function gym_brand_payload(array $brand, ?array $membership = null): array
         'joined_at' => $status['joined_at'],
     ];
 }
+
 function find_active_member_gym_join(int $userId, int $gymBrandId): ?array
 {
     $membership = find_member_gym_join($userId, $gymBrandId);
@@ -271,6 +306,354 @@ function find_active_member_gym_join(int $userId, int $gymBrandId): ?array
     return strtolower((string) ($membership['status'] ?? '')) === 'joined'
         ? $membership
         : null;
+}
+
+function access_request_ttl_seconds(): int
+{
+    return 60;
+}
+
+function expire_stale_member_gym_access_requests(?int $userId = null, ?int $gymBrandId = null): void
+{
+    $conditions = [
+        "status = 'pending'",
+        'expires_at <= NOW()',
+    ];
+    $params = [];
+
+    if ($userId !== null) {
+        $conditions[] = 'user_id = :user_id';
+        $params['user_id'] = $userId;
+    }
+
+    if ($gymBrandId !== null) {
+        $conditions[] = 'gym_brand_id = :gym_brand_id';
+        $params['gym_brand_id'] = $gymBrandId;
+    }
+
+    $statement = db()->prepare(
+        'UPDATE member_gym_access_requests
+         SET status = \'expired\',
+             updated_at = NOW()
+         WHERE ' . implode(' AND ', $conditions)
+    );
+    $statement->execute($params);
+}
+
+function expire_active_member_gym_access_requests(int $userId, int $gymBrandId): void
+{
+    $statement = db()->prepare(
+        'UPDATE member_gym_access_requests
+         SET status = \'expired\',
+             updated_at = NOW()
+         WHERE user_id = :user_id
+           AND gym_brand_id = :gym_brand_id
+           AND status = \'pending\''
+    );
+    $statement->execute([
+        'user_id' => $userId,
+        'gym_brand_id' => $gymBrandId,
+    ]);
+}
+
+function load_member_gym_access_request_by_id(int $requestId): ?array
+{
+    $statement = db()->prepare(
+        'SELECT mgar.id, mgar.user_id, mgar.gym_brand_id, mgar.request_token, mgar.status, mgar.requested_at, mgar.expires_at,
+                mgar.scanned_at, mgar.access_log_id, mgar.created_at, mgar.updated_at,
+                log.access_method, log.accessed_at
+         FROM member_gym_access_requests mgar
+         LEFT JOIN member_gym_access_logs log ON log.id = mgar.access_log_id
+         WHERE mgar.id = :id
+         LIMIT 1'
+    );
+    $statement->execute([
+        'id' => $requestId,
+    ]);
+
+    $request = $statement->fetch();
+
+    return is_array($request) ? $request : null;
+}
+
+function load_member_gym_access_request_by_token_hash(string $tokenHash): ?array
+{
+    $statement = db()->prepare(
+        'SELECT mgar.id, mgar.user_id, mgar.gym_brand_id, mgar.request_token, mgar.status, mgar.requested_at, mgar.expires_at,
+                mgar.scanned_at, mgar.access_log_id, mgar.created_at, mgar.updated_at,
+                log.access_method, log.accessed_at
+         FROM member_gym_access_requests mgar
+         LEFT JOIN member_gym_access_logs log ON log.id = mgar.access_log_id
+         WHERE mgar.request_token = :request_token
+         LIMIT 1'
+    );
+    $statement->execute([
+        'request_token' => $tokenHash,
+    ]);
+
+    $request = $statement->fetch();
+
+    return is_array($request) ? $request : null;
+}
+
+function member_gym_access_request_is_expired(array $request): bool
+{
+    $expiresAt = $request['expires_at'] ?? null;
+
+    if (!is_string($expiresAt) || $expiresAt === '') {
+        return false;
+    }
+
+    $expiresAtTimestamp = strtotime($expiresAt);
+
+    return $expiresAtTimestamp !== false && $expiresAtTimestamp <= time();
+}
+
+function refresh_member_gym_access_request_state(?array $request): ?array
+{
+    if ($request === null) {
+        return null;
+    }
+
+    $status = strtolower(trim((string) ($request['status'] ?? 'pending')));
+
+    if ($status !== 'pending' || !member_gym_access_request_is_expired($request)) {
+        return $request;
+    }
+
+    $statement = db()->prepare(
+        'UPDATE member_gym_access_requests
+         SET status = \'expired\',
+             updated_at = NOW()
+         WHERE id = :id
+           AND status = \'pending\''
+    );
+    $statement->execute([
+        'id' => (int) $request['id'],
+    ]);
+
+    return load_member_gym_access_request_by_id((int) $request['id']) ?? $request;
+}
+
+function find_member_gym_access_request_by_id(int $requestId): ?array
+{
+    return refresh_member_gym_access_request_state(load_member_gym_access_request_by_id($requestId));
+}
+
+function find_member_gym_access_request_by_token(string $token): ?array
+{
+    return refresh_member_gym_access_request_state(
+        load_member_gym_access_request_by_token_hash(hash('sha256', $token))
+    );
+}
+
+function create_member_gym_access_request(int $userId, int $gymBrandId): array
+{
+    expire_stale_member_gym_access_requests($userId, $gymBrandId);
+    expire_active_member_gym_access_requests($userId, $gymBrandId);
+
+    $plainToken = bin2hex(random_bytes(32));
+    $tokenHash = hash('sha256', $plainToken);
+    $expiresAt = (new DateTimeImmutable())
+        ->modify('+' . access_request_ttl_seconds() . ' seconds')
+        ->format('Y-m-d H:i:s');
+
+    $statement = db()->prepare(
+        'INSERT INTO member_gym_access_requests (
+            user_id,
+            gym_brand_id,
+            request_token,
+            status,
+            requested_at,
+            expires_at,
+            created_at,
+            updated_at
+        ) VALUES (
+            :user_id,
+            :gym_brand_id,
+            :request_token,
+            :status,
+            NOW(),
+            :expires_at,
+            NOW(),
+            NOW()
+        )'
+    );
+    $statement->execute([
+        'user_id' => $userId,
+        'gym_brand_id' => $gymBrandId,
+        'request_token' => $tokenHash,
+        'status' => 'pending',
+        'expires_at' => $expiresAt,
+    ]);
+
+    $request = find_member_gym_access_request_by_id((int) db()->lastInsertId());
+
+    return [
+        'request' => $request ?? [],
+        'request_token' => $plainToken,
+    ];
+}
+
+function consume_member_gym_access_request(int $requestId, int $userId, int $gymBrandId): array
+{
+    $connection = db();
+    $connection->beginTransaction();
+
+    try {
+        $lock = $connection->prepare(
+            'SELECT id, status, expires_at
+             FROM member_gym_access_requests
+             WHERE id = :id
+             LIMIT 1
+             FOR UPDATE'
+        );
+        $lock->execute([
+            'id' => $requestId,
+        ]);
+
+        $request = $lock->fetch();
+
+        if (!is_array($request)) {
+            $connection->commit();
+
+            return [];
+        }
+
+        $status = strtolower(trim((string) ($request['status'] ?? 'pending')));
+
+        if ($status !== 'pending') {
+            $connection->commit();
+
+            return find_member_gym_access_request_by_id($requestId) ?? [];
+        }
+
+        $expiresAtTimestamp = strtotime((string) ($request['expires_at'] ?? ''));
+
+        if ($expiresAtTimestamp !== false && $expiresAtTimestamp <= time()) {
+            $expire = $connection->prepare(
+                'UPDATE member_gym_access_requests
+                 SET status = \'expired\',
+                     updated_at = NOW()
+                 WHERE id = :id'
+            );
+            $expire->execute([
+                'id' => $requestId,
+            ]);
+
+            $connection->commit();
+
+            return find_member_gym_access_request_by_id($requestId) ?? [];
+        }
+
+        $insertLog = $connection->prepare(
+            'INSERT INTO member_gym_access_logs (user_id, gym_brand_id, access_method, accessed_at, created_at)
+             VALUES (:user_id, :gym_brand_id, :access_method, NOW(), NOW())'
+        );
+        $insertLog->execute([
+            'user_id' => $userId,
+            'gym_brand_id' => $gymBrandId,
+            'access_method' => 'qr',
+        ]);
+
+        $accessLogId = (int) $connection->lastInsertId();
+
+        $update = $connection->prepare(
+            'UPDATE member_gym_access_requests
+             SET status = \'scanned\',
+                 scanned_at = NOW(),
+                 access_log_id = :access_log_id,
+                 updated_at = NOW()
+             WHERE id = :id'
+        );
+        $update->execute([
+            'access_log_id' => $accessLogId,
+            'id' => $requestId,
+        ]);
+
+        $connection->commit();
+    } catch (Throwable $throwable) {
+        if ($connection->inTransaction()) {
+            $connection->rollBack();
+        }
+
+        throw $throwable;
+    }
+
+    return find_member_gym_access_request_by_id($requestId) ?? [];
+}
+
+function member_gym_access_request_flash(array $request): array
+{
+    $status = strtolower(trim((string) ($request['status'] ?? 'pending')));
+
+    if ($status === 'scanned') {
+        $scannedAt = $request['scanned_at'] ?? null;
+        $message = 'QR berhasil discan. Silakan masuk.';
+
+        if (is_string($scannedAt) && $scannedAt !== '') {
+            $message = 'QR berhasil discan pada ' . $scannedAt . '. Silakan masuk.';
+        }
+
+        return [
+            'type' => 'success',
+            'title' => 'Silakan masuk',
+            'message' => $message,
+        ];
+    }
+
+    if ($status === 'expired') {
+        return [
+            'type' => 'warning',
+            'title' => 'QR sudah expired',
+            'message' => 'Masa berlaku QR sudah habis. Silakan refresh untuk meminta QR baru.',
+        ];
+    }
+
+    return [
+        'type' => 'info',
+        'title' => 'Menunggu scan',
+        'message' => 'QR aktif selama 1 menit. Jika belum discan sampai habis, minta QR baru.',
+    ];
+}
+
+function member_gym_access_request_payload(array $request, ?string $plainToken = null): array
+{
+    $status = strtolower(trim((string) ($request['status'] ?? 'pending')));
+    $expiresAt = $request['expires_at'] ?? null;
+    $expiresAtTimestamp = is_string($expiresAt) ? strtotime($expiresAt) : false;
+    $expiresInSeconds = $status === 'pending' && $expiresAtTimestamp !== false
+        ? max(0, $expiresAtTimestamp - time())
+        : 0;
+    $scanUrl = $plainToken !== null ? api_url('/api/gym/member/access/scan/' . rawurlencode($plainToken)) : null;
+    $statusUrl = $plainToken !== null ? api_url('/api/gym/member/access/status/' . rawurlencode($plainToken)) : null;
+
+    return [
+        'id' => (int) ($request['id'] ?? 0),
+        'status' => $status,
+        'display_state' => $status === 'scanned'
+            ? 'allow_entry'
+            : ($status === 'expired' ? 'expired' : 'pending_scan'),
+        'request_token' => $plainToken,
+        'requested_at' => $request['requested_at'] ?? null,
+        'expires_at' => $expiresAt,
+        'expires_in_seconds' => $expiresInSeconds,
+        'refresh_after_seconds' => $expiresInSeconds,
+        'is_expired' => $status === 'expired',
+        'is_scanned' => $status === 'scanned',
+        'scanned_at' => $request['scanned_at'] ?? null,
+        'scan_url' => $scanUrl,
+        'status_url' => $statusUrl,
+        'qr_payload' => $scanUrl,
+        'flash' => member_gym_access_request_flash($request),
+        'access_log' => isset($request['access_log_id']) && $request['access_log_id'] !== null
+            ? [
+                'id' => (int) $request['access_log_id'],
+                'access_method' => $request['access_method'] ?? 'qr',
+                'accessed_at' => $request['accessed_at'] ?? null,
+            ]
+            : null,
+    ];
 }
 
 function record_member_gym_access(int $userId, int $gymBrandId, string $accessMethod = 'qr'): array

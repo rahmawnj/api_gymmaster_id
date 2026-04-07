@@ -1,6 +1,6 @@
 # Dokumentasi API Lengkap
 
-Dokumen ini menjelaskan semua route API yang aktif di project `api_gymmaster_id`, terutama endpoint gym brand detail dan workflow request join member.
+Dokumen ini menjelaskan semua route API yang aktif di project `api_gymmaster_id`, terutama endpoint gym brand detail, workflow request join member, dan alur request scan QR yang berlaku singkat.
 
 ## Base URL
 
@@ -98,10 +98,37 @@ Terjadi saat method request tidak sesuai.
 - `POST /api/gym/member/join/{member_code}/{gym_code}`
 - `POST /api/gym/member/approve/{member_code}/{gym_code}`
 - `GET /api/gym/member/access/{member_code}/{gym_code}`
+- `GET /api/gym/member/access/status/{request_token}`
+- `GET /api/gym/member/access/scan/{request_token}`
+- `POST /api/gym/member/access/scan/{request_token}`
 - `GET /api/gym/member/history/{member_code}/{gym_code}`
 - `GET /api/gym/member/list/joined/{member_code}`
 - `GET /api/gym/member/list/not-joined/{member_code}`
 - `GET /api/gym/member/list/all`
+
+---
+
+## Skema DB QR Access Singkat
+
+Untuk flow request scan QR yang hanya aktif selama `1 menit`, database memakai tabel `member_gym_access_requests`.
+
+- Tujuan tabel ini:
+  - menyimpan token QR aktif per member dan brand gym
+  - menandai status `pending`, `scanned`, atau `expired`
+  - memastikan request lama bisa ditutup otomatis saat request baru dibuat atau saat masa berlaku habis
+- Kolom penting:
+  - `user_id`
+  - `gym_brand_id`
+  - `request_token`
+  - `status`
+  - `requested_at`
+  - `expires_at`
+  - `scanned_at`
+  - `access_log_id`
+- Catatan implementasi:
+  - nilai `request_token` yang disimpan di DB adalah hash SHA-256 dari plain token
+  - plain token hanya dikirim ke client melalui response `request_token`, `scan_url`, `status_url`, dan `qr_payload`
+  - tidak ada route baru untuk refresh; frontend cukup memanggil ulang route request access yang sama setelah QR expired
 
 ---
 
@@ -132,7 +159,7 @@ Terjadi saat method request tidak sesuai.
     "user": {
       "id": 1,
       "member_code": "ED2S-QKGX-GK07-M162",
-      "name": "Aizen",
+      "name": "Rahma Dummy",
       "email": "aizen@dummy.com",
       "phone": "0884748384",
       "province_id": 12,
@@ -292,7 +319,7 @@ curl --location 'http://api_gymmaster_id.test/api/auth/register' \
     "user": {
       "id": 1,
       "member_code": "ED2S-QKGX-GK07-M162",
-      "name": "MEMBER 010",
+      "name": "Rahma Dummy",
       "email": "aizen@dummy.com",
       "phone": "0812208122",
       "province_id": 7,
@@ -332,7 +359,7 @@ curl --location 'http://api_gymmaster_id.test/api/auth/register' \
 
 ```bash
 curl --location 'http://api_gymmaster_id.test/api/auth/profile/member/update/ED2S-QKGX-GK07-M162' \
-  --form 'name="MEMBER 010"' \
+  --form 'name="Rahma Dummy"' \
   --form 'phone="0812208122"' \
   --form 'address="jl member010"' \
   --form 'province_id="7"' \
@@ -417,7 +444,7 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/join.php
     "member": {
       "id": 1,
       "member_code": "ED2S-QKGX-GK07-M162",
-      "name": "MEMBER 010",
+      "name": "Rahma Dummy",
       "email": "aizen@dummy.com"
     },
     "gym": {
@@ -448,7 +475,7 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/join.php
     "member": {
       "id": 1,
       "member_code": "ED2S-QKGX-GK07-M162",
-      "name": "MEMBER 010",
+      "name": "Rahma Dummy",
       "email": "aizen@dummy.com"
     },
     "gym": {
@@ -479,7 +506,7 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/join.php
     "member": {
       "id": 1,
       "member_code": "ED2S-QKGX-GK07-M162",
-      "name": "MEMBER 010",
+      "name": "Rahma Dummy",
       "email": "aizen@dummy.com"
     },
     "gym": {
@@ -553,7 +580,7 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/approve.
     "member": {
       "id": 1,
       "member_code": "ED2S-QKGX-GK07-M162",
-      "name": "MEMBER 010",
+      "name": "Rahma Dummy",
       "email": "aizen@dummy.com"
     },
     "gym": {
@@ -591,25 +618,31 @@ curl --location --request POST 'http://api_gymmaster_id.test/api/gym/member/appr
 
 ---
 
-## 6A. Scan QR Member Untuk Catat Akses
+## 6A. Request Scan QR Member
 
 Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/access.php`.
 
 - Method: `GET`
 - URL: `/api/gym/member/access/{member_code}/{gym_code}`
-- Endpoint ini cocok dijadikan isi QR pada halaman detail brand di aplikasi member.
+- Endpoint ini membuat request scan QR baru yang aktif selama `1 menit`.
+- Saat endpoint ini dipanggil lagi untuk member dan gym yang sama, request QR `pending` sebelumnya akan ditandai `expired` lalu diganti request baru.
+- Frontend member disarankan menampilkan `qr_payload` sebagai isi QR, lalu melakukan polling ke `status_url`.
+- Jika status berubah menjadi `expired`, halaman HP perlu request QR baru dengan memanggil endpoint ini lagi.
+- Frontend bisa memakai nilai `refresh_after_seconds` atau `expires_in_seconds` untuk auto-refresh QR saat waktu aktif habis.
+- Tidak ada perubahan route tambahan; refresh tetap memakai endpoint ini.
+
 
 ### Success Response `201`
 
 ```json
 {
   "success": true,
-  "message": "Akses member berhasil dicatat.",
+  "message": "Request scan QR berhasil dibuat.",
   "data": {
     "member": {
       "id": 1,
       "member_code": "ED2S-QKGX-GK07-M162",
-      "name": "MEMBER 010",
+      "name": "Rahma Dummy",
       "email": "aizen@dummy.com"
     },
     "gym": {
@@ -626,10 +659,27 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/access.p
       "approved_at": "2026-04-01 09:05:00",
       "joined_at": "2026-04-01 09:05:00"
     },
-    "access_log": {
-      "id": 101,
-      "access_method": "qr",
-      "accessed_at": "2026-04-02 00:20:00"
+    "access_request": {
+      "id": 12,
+      "status": "pending",
+      "display_state": "pending_scan",
+      "request_token": "plain_request_token",
+      "requested_at": "2026-04-02 12:00:00",
+      "expires_at": "2026-04-02 12:01:00",
+      "expires_in_seconds": 60,
+      "refresh_after_seconds": 60,
+      "is_expired": false,
+      "is_scanned": false,
+      "scanned_at": null,
+      "scan_url": "http://api_gymmaster_id.test/api/gym/member/access/scan/plain_request_token",
+      "status_url": "http://api_gymmaster_id.test/api/gym/member/access/status/plain_request_token",
+      "qr_payload": "http://api_gymmaster_id.test/api/gym/member/access/scan/plain_request_token",
+      "flash": {
+        "type": "info",
+        "title": "Menunggu scan",
+        "message": "QR aktif selama 1 menit. Jika belum discan sampai habis, minta QR baru."
+      },
+      "access_log": null
     }
   }
 }
@@ -652,7 +702,263 @@ curl --location 'http://api_gymmaster_id.test/api/gym/member/access/ED2S-QKGX-GK
 
 ---
 
-## 6B. History Akses Member Per Brand
+## 6B. Status Request Scan QR
+
+Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/access-status.php`.
+
+- Method: `GET`
+- URL: `/api/gym/member/access/status/{request_token}`
+- Endpoint ini cocok dipanggil berkala dari halaman HP selama layar QR masih terbuka.
+- Rekomendasi polling: setiap `3-5 detik` sampai status berubah menjadi `scanned` atau `expired`.
+- Jika status berubah menjadi `scanned`, frontend HP bisa langsung menampilkan flash sukses `Silakan masuk`.
+
+### Success Response `200` Saat Sudah Discan
+
+```json
+{
+  "success": true,
+  "message": "QR sudah discan. Silakan masuk.",
+  "data": {
+    "member": {
+      "id": 1,
+      "member_code": "ED2S-QKGX-GK07-M162",
+      "name": "Rahma Dummy",
+      "email": "aizen@dummy.com"
+    },
+    "gym": {
+      "id": 1,
+      "gym_code": "GM-BDG-01",
+      "name": "GymMaster Braga",
+      "city": "Bandung",
+      "address": "Jl. Braga No. 10, Bandung",
+      "description": "Cabang pusat GymMaster area Bandung.",
+      "is_joined": true,
+      "can_request_join": false,
+      "status": "joined",
+      "requested_at": "2026-04-01 09:00:00",
+      "approved_at": "2026-04-01 09:05:00",
+      "joined_at": "2026-04-01 09:05:00"
+    },
+    "access_request": {
+      "id": 12,
+      "status": "scanned",
+      "display_state": "allow_entry",
+      "request_token": "plain_request_token",
+      "requested_at": "2026-04-02 12:00:00",
+      "expires_at": "2026-04-02 12:01:00",
+      "expires_in_seconds": 0,
+      "refresh_after_seconds": 0,
+      "is_expired": false,
+      "is_scanned": true,
+      "scanned_at": "2026-04-02 12:00:25",
+      "scan_url": "http://api_gymmaster_id.test/api/gym/member/access/scan/plain_request_token",
+      "status_url": "http://api_gymmaster_id.test/api/gym/member/access/status/plain_request_token",
+      "qr_payload": "http://api_gymmaster_id.test/api/gym/member/access/scan/plain_request_token",
+      "flash": {
+        "type": "success",
+        "title": "Silakan masuk",
+        "message": "QR berhasil discan pada 2026-04-02 12:00:25. Silakan masuk."
+      },
+      "access_log": {
+        "id": 101,
+        "access_method": "qr",
+        "accessed_at": "2026-04-02 12:00:25"
+      }
+    }
+  }
+}
+```
+
+### Success Response `200` Saat Sudah Expired
+
+```json
+{
+  "success": true,
+  "message": "QR request sudah expired.",
+  "data": {
+    "member": {
+      "id": 1,
+      "member_code": "ED2S-QKGX-GK07-M162",
+      "name": "Rahma Dummy",
+      "email": "aizen@dummy.com"
+    },
+    "gym": {
+      "id": 1,
+      "gym_code": "GM-BDG-01",
+      "name": "GymMaster Braga",
+      "city": "Bandung",
+      "address": "Jl. Braga No. 10, Bandung",
+      "description": "Cabang pusat GymMaster area Bandung.",
+      "is_joined": true,
+      "can_request_join": false,
+      "status": "joined",
+      "requested_at": "2026-04-01 09:00:00",
+      "approved_at": "2026-04-01 09:05:00",
+      "joined_at": "2026-04-01 09:05:00"
+    },
+    "access_request": {
+      "id": 12,
+      "status": "expired",
+      "display_state": "expired",
+      "request_token": "plain_request_token",
+      "requested_at": "2026-04-02 12:00:00",
+      "expires_at": "2026-04-02 12:01:00",
+      "expires_in_seconds": 0,
+      "refresh_after_seconds": 0,
+      "is_expired": true,
+      "is_scanned": false,
+      "scanned_at": null,
+      "scan_url": "http://api_gymmaster_id.test/api/gym/member/access/scan/plain_request_token",
+      "status_url": "http://api_gymmaster_id.test/api/gym/member/access/status/plain_request_token",
+      "qr_payload": "http://api_gymmaster_id.test/api/gym/member/access/scan/plain_request_token",
+      "flash": {
+        "type": "warning",
+        "title": "QR sudah expired",
+        "message": "Masa berlaku QR sudah habis. Silakan refresh untuk meminta QR baru."
+      },
+      "access_log": null
+    }
+  }
+}
+```
+
+### cURL
+
+```bash
+curl --location 'http://api_gymmaster_id.test/api/gym/member/access/status/plain_request_token'
+```
+
+---
+
+## 6C. Scan QR Member
+
+Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/access-scan.php`.
+
+- Method utama: `GET`
+- Method alternatif: `POST`
+- URL: `/api/gym/member/access/scan/{request_token}`
+- Endpoint ini dipanggil saat QR benar-benar discan oleh petugas atau scanner.
+- Setelah endpoint ini sukses, halaman HP tidak perlu request QR baru dan cukup membaca status `scanned` dari polling `status_url`.
+
+### Success Response `201`
+
+```json
+{
+  "success": true,
+  "message": "QR berhasil discan. Silakan masuk.",
+  "data": {
+    "member": {
+      "id": 1,
+      "member_code": "ED2S-QKGX-GK07-M162",
+      "name": "Rahma Dummy",
+      "email": "aizen@dummy.com"
+    },
+    "gym": {
+      "id": 1,
+      "gym_code": "GM-BDG-01",
+      "name": "GymMaster Braga",
+      "city": "Bandung",
+      "address": "Jl. Braga No. 10, Bandung",
+      "description": "Cabang pusat GymMaster area Bandung.",
+      "is_joined": true,
+      "can_request_join": false,
+      "status": "joined",
+      "requested_at": "2026-04-01 09:00:00",
+      "approved_at": "2026-04-01 09:05:00",
+      "joined_at": "2026-04-01 09:05:00"
+    },
+    "access_request": {
+      "id": 12,
+      "status": "scanned",
+      "display_state": "allow_entry",
+      "request_token": "plain_request_token",
+      "requested_at": "2026-04-02 12:00:00",
+      "expires_at": "2026-04-02 12:01:00",
+      "expires_in_seconds": 0,
+      "refresh_after_seconds": 0,
+      "is_expired": false,
+      "is_scanned": true,
+      "scanned_at": "2026-04-02 12:00:25",
+      "scan_url": "http://api_gymmaster_id.test/api/gym/member/access/scan/plain_request_token",
+      "status_url": "http://api_gymmaster_id.test/api/gym/member/access/status/plain_request_token",
+      "qr_payload": "http://api_gymmaster_id.test/api/gym/member/access/scan/plain_request_token",
+      "flash": {
+        "type": "success",
+        "title": "Silakan masuk",
+        "message": "QR berhasil discan pada 2026-04-02 12:00:25. Silakan masuk."
+      },
+      "access_log": {
+        "id": 101,
+        "access_method": "qr",
+        "accessed_at": "2026-04-02 12:00:25"
+      }
+    }
+  }
+}
+```
+
+### Failed Response `410`
+
+```json
+{
+  "success": false,
+  "message": "QR request sudah expired.",
+  "data": {
+    "member": {
+      "id": 1,
+      "member_code": "ED2S-QKGX-GK07-M162",
+      "name": "Rahma Dummy",
+      "email": "aizen@dummy.com"
+    },
+    "gym": {
+      "id": 1,
+      "gym_code": "GM-BDG-01",
+      "name": "GymMaster Braga",
+      "city": "Bandung",
+      "address": "Jl. Braga No. 10, Bandung",
+      "description": "Cabang pusat GymMaster area Bandung.",
+      "is_joined": true,
+      "can_request_join": false,
+      "status": "joined",
+      "requested_at": "2026-04-01 09:00:00",
+      "approved_at": "2026-04-01 09:05:00",
+      "joined_at": "2026-04-01 09:05:00"
+    },
+    "access_request": {
+      "id": 12,
+      "status": "expired",
+      "display_state": "expired",
+      "request_token": "plain_request_token",
+      "requested_at": "2026-04-02 12:00:00",
+      "expires_at": "2026-04-02 12:01:00",
+      "expires_in_seconds": 0,
+      "refresh_after_seconds": 0,
+      "is_expired": true,
+      "is_scanned": false,
+      "scanned_at": null,
+      "scan_url": "http://api_gymmaster_id.test/api/gym/member/access/scan/plain_request_token",
+      "status_url": "http://api_gymmaster_id.test/api/gym/member/access/status/plain_request_token",
+      "qr_payload": "http://api_gymmaster_id.test/api/gym/member/access/scan/plain_request_token",
+      "flash": {
+        "type": "warning",
+        "title": "QR sudah expired",
+        "message": "Masa berlaku QR sudah habis. Silakan refresh untuk meminta QR baru."
+      },
+      "access_log": null
+    }
+  }
+}
+```
+
+### cURL
+
+```bash
+curl --location 'http://api_gymmaster_id.test/api/gym/member/access/scan/plain_request_token'
+```
+
+---
+
+## 6D. History Akses Member Per Brand
 
 Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/history.php`.
 
@@ -670,7 +976,7 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/history.
     "member": {
       "id": 1,
       "member_code": "ED2S-QKGX-GK07-M162",
-      "name": "MEMBER 010",
+      "name": "Rahma Dummy",
       "email": "aizen@dummy.com"
     },
     "gym": {
@@ -731,7 +1037,7 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/joi
     "member": {
       "id": 1,
       "member_code": "ED2S-QKGX-GK07-M162",
-      "name": "MEMBER 010",
+      "name": "Rahma Dummy",
       "email": "aizen@dummy.com"
     },
     "total": 2,
@@ -799,7 +1105,7 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/not
     "member": {
       "id": 1,
       "member_code": "ED2S-QKGX-GK07-M162",
-      "name": "MEMBER 010",
+      "name": "Rahma Dummy",
       "email": "aizen@dummy.com"
     },
     "total": 2,
@@ -863,7 +1169,7 @@ Dokumentasi endpoint ini mengacu ke implementasi `routes/api/gym/member/list/all
     "member": {
       "id": 1,
       "member_code": "ED2S-QKGX-GK07-M162",
-      "name": "MEMBER 010",
+      "name": "Rahma Dummy",
       "email": "aizen@dummy.com"
     },
     "summary": {
@@ -996,3 +1302,4 @@ Untuk melihat status terbaru, langsung panggil:
 
 - `GET /api/gym/member/list/all`
 - Query opsional: `member_code=ED2S-QKGX-GK07-M162`
+
